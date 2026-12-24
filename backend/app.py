@@ -24,7 +24,19 @@ from tax_engine import (
 
 app = Flask(__name__)
 app.config.from_object(Config)
-CORS(app, resources={r"/api/*": {"origins": "*"}})
+
+_cors_origins_env = os.environ.get("CORS_ORIGINS", "*").strip()
+_cors_origins = (
+    "*"
+    if _cors_origins_env == "*"
+    else [o.strip() for o in _cors_origins_env.split(",") if o.strip()]
+)
+CORS(
+    app,
+    resources={r"/*": {"origins": _cors_origins}},
+    allow_headers=["Content-Type", "Authorization"],
+    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+)
 
 # Initialize SQLite schema and demo account
 init_db()
@@ -50,6 +62,20 @@ def _get_user_financial_data(user_id: int, financial_year: str):
     return incomes, deductions
 
 
+@app.route("/", methods=["GET"])
+def index():
+    return jsonify(
+        {
+            "status": "ok",
+            "service": "TAXGUIDE AI API",
+            "message": "TAXGUIDE AI Backend is running.",
+            "health": "/health",
+            "api_health": "/api/health",
+        }
+    )
+
+
+@app.route("/health", methods=["GET"])
 @app.route("/api/health", methods=["GET"])
 def health():
     return jsonify(
