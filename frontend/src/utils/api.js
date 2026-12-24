@@ -1,4 +1,5 @@
-const API_BASE = "/api";
+const rawApiUrl = import.meta.env.VITE_API_URL?.trim();
+const API_BASE = rawApiUrl ? `${rawApiUrl.replace(/\/+$/, "")}/api` : "/api";
 
 export function getToken() {
   return localStorage.getItem("taxguide_token");

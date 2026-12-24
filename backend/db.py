@@ -1,9 +1,13 @@
+import os
 import sqlite3
 from werkzeug.security import generate_password_hash
 from config import Config
 
 
 def get_db():
+    db_dir = os.path.dirname(os.path.abspath(Config.DATABASE_PATH))
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     conn = sqlite3.connect(Config.DATABASE_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
