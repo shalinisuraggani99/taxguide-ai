@@ -8,9 +8,10 @@ def get_db():
     db_dir = os.path.dirname(os.path.abspath(Config.DATABASE_PATH))
     if db_dir:
         os.makedirs(db_dir, exist_ok=True)
-    conn = sqlite3.connect(Config.DATABASE_PATH)
+    conn = sqlite3.connect(Config.DATABASE_PATH, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA journal_mode = WAL;")
     return conn
 
 
@@ -98,61 +99,66 @@ def init_db():
         """
     )
 
-    # Seed realistic synthetic demonstration user if not present
+    # Seed realistic synthetic demonstration user if not present (race-safe across workers)
     demo_email = "demo@taxguide.ai"
     existing = cur.execute("SELECT id FROM users WHERE email = ?", (demo_email,)).fetchone()
     if not existing:
-        cur.execute(
-            """
-            INSERT INTO users (full_name, email, password_hash, age_group, employment_type)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                "Aarav Sharma (Demo)",
-                demo_email,
-                generate_password_hash("Demo@2026"),
-                "below_60",
-                "salaried",
-            ),
-        )
-        demo_id = cur.lastrowid
-        cur.execute(
-            """
-            INSERT INTO user_preferences (user_id, language, financial_year, preferred_regime)
-            VALUES (?, 'en', '2025-26', 'new')
-            """,
-            (demo_id,),
-        )
+        try:
+            cur.execute(
+                """
+                INSERT INTO users (full_name, email, password_hash, age_group, employment_type)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    "Aarav Sharma (Demo)",
+                    demo_email,
+                    generate_password_hash("Demo@2026"),
+                    "below_60",
+                    "salaried",
+                ),
+            )
+            demo_id = cur.lastrowid
+            cur.execute(
+                """
+                INSERT INTO user_preferences (user_id, language, financial_year, preferred_regime)
+                VALUES (?, 'en', '2025-26', 'new')
+                """,
+                (demo_id,),
+            )
 
-        demo_incomes = [
-            (demo_id, "2025-26", "salary", "Primary Tech Salary (Annual CTC)", 1450000, "annual", "Includes basic, HRA, and special allowance"),
-            (demo_id, "2025-26", "business", "Weekend Advisory & Consulting", 180000, "annual", "Independent consulting retainer"),
-            (demo_id, "2025-26", "rental", "Residential Flat Rental Income", 192000, "annual", "16,000/month apartment rent"),
-            (demo_id, "2025-26", "capital_gains", "Equity Mutual Fund Gains", 85000, "annual", "Long-term & short-term realized gains"),
-            (demo_id, "2025-26", "other", "Savings & Fixed Deposit Interest", 42000, "annual", "Bank FD and savings interest"),
-        ]
-        cur.executemany(
-            """
-            INSERT INTO income_records (user_id, financial_year, category, title, amount, frequency, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            demo_incomes,
-        )
+            demo_incomes = [
+                (demo_id, "2025-26", "salary", "Primary Tech Salary (Annual CTC)", 1450000, "annual", "Includes basic, HRA, and special allowance"),
+                (demo_id, "2025-26", "business", "Weekend Advisory & Consulting", 180000, "annual", "Independent consulting retainer"),
+                (demo_id, "2025-26", "rental", "Residential Flat Rental Income", 192000, "annual", "16,000/month apartment rent"),
+                (demo_id, "2025-26", "capital_gains", "Equity Mutual Fund Gains", 85000, "annual", "Long-term & short-term realized gains"),
+                (demo_id, "2025-26", "other", "Savings & Fixed Deposit Interest", 42000, "annual", "Bank FD and savings interest"),
+            ]
+            cur.executemany(
+                """
+                INSERT INTO income_records (user_id, financial_year, category, title, amount, frequency, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                demo_incomes,
+            )
 
-        demo_deductions = [
-            (demo_id, "2025-26", "80C", "PPF, ELSS & EPF Contributions", 150000, "Maxed out Section 80C limit"),
-            (demo_id, "2025-26", "80CCD_1B", "NPS Tier-I Self Contribution", 50000, "Additional retirement tax benefit"),
-            (demo_id, "2025-26", "80CCD_2", "Employer NPS Contribution", 65000, "Eligible under both Old and New Regimes"),
-            (demo_id, "2025-26", "80D", "Family & Parents Health Insurance", 45000, "Self/Family + Senior Parents cover"),
-            (demo_id, "2025-26", "24B", "Home Loan Interest (Self-Occupied)", 160000, "Housing loan interest deduction"),
-        ]
-        cur.executemany(
-            """
-            INSERT INTO deductions (user_id, financial_year, section, title, amount, notes)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            demo_deductions,
-        )
+            demo_deductions = [
+                (demo_id, "2025-26", "80C", "PPF, ELSS & EPF Contributions", 150000, "Maxed out Section 80C limit"),
+                (demo_id, "2025-26", "80CCD_1B", "NPS Tier-I Self Contribution", 50000, "Additional retirement tax benefit"),
+                (demo_id, "2025-26", "80CCD_2", "Employer NPS Contribution", 65000, "Eligible under both Old and New Regimes"),
+                (demo_id, "2025-26", "80D", "Family & Parents Health Insurance", 45000, "Self/Family + Senior Parents cover"),
+                (demo_id, "2025-26", "24B", "Home Loan Interest (Self-Occupied)", 160000, "Housing loan interest deduction"),
+            ]
+            cur.executemany(
+                """
+                INSERT INTO deductions (user_id, financial_year, section, title, amount, notes)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                demo_deductions,
+            )
+            conn.commit()
+        except sqlite3.IntegrityError:
+            conn.rollback()
+    else:
+        conn.commit()
 
-    conn.commit()
     conn.close()
